@@ -1,136 +1,118 @@
 import { useState } from "react";
-import { View, Text, StyleSheet, Pressable, Modal, FlatList } from "react-native";
-import { colors, spacing, radius } from "../lib/theme";
+import { View, Text, ScrollView, StyleSheet, Pressable } from "react-native";
+import { colors, spacing } from "../lib/theme";
 import { Button } from "./ui";
 
-// Editor de pareo manual reutilizable (suizo y eliminación directa).
-// Recibe la ronda actual (sin resultados capturados todavía) y deja
-// reacomodar quién juega contra quién intercambiando jugadores entre
-// mesas. No cambia el número de mesas ni el AUTOWIN existente, solo
-// quién ocupa cada lugar — así nunca se puede dejar a alguien sin
-// pareo ni duplicado.
-export default function ManualPairingEditor({ round, playerById, onSave, onCancel }) {
-  const [pairs, setPairs] = useState(
-    round.matches.map((m) => ({ tableNum: m.tableNum, slotIndex: m.slotIndex, aId: m.playerAId, bId: m.playerBId, isThirdPlace: !!m.isThirdPlace }))
-  );
-  const [picker, setPicker] = useState(null); // { pairIdx, side } | null
+const BYE = "*** BYE ***";
 
-  const options = [];
-  pairs.forEach((p, pairIdx) => {
-    options.push({ pairIdx, side: "aId", playerId: p.aId, tableNum: p.tableNum });
-    options.push({ pairIdx, side: "bId", playerId: p.bId, tableNum: p.tableNum });
-  });
-
-  function handlePick(target) {
-    if (!picker) return;
-    setPairs((prev) => {
-      const next = prev.map((p) => ({ ...p }));
-      const a = next[picker.pairIdx][picker.side];
-      const b = next[target.pairIdx][target.side];
-      next[picker.pairIdx][picker.side] = b;
-      next[target.pairIdx][target.side] = a;
-      return next;
-    });
-    setPicker(null);
+// Forma el pareo elegido. Quien se quede sin oponente recibe AUTOWIN.
+// idB === null significa darle AUTOWIN a idA.
+export function applyPair(pairs, idA, idB) {
+  const chosen = [idA, idB].filter(Boolean);
+  const next = [];
+  let placed = false;
+  for (const p of pairs) {
+    const ids = [p.aId, p.bId].filter(Boolean);
+    const left = ids.filter((id) => !chosen.includes(id));
+    if (left.length === ids.length) {
+      next.push(p);
+      continue;
+    }
+    // El nuevo pareo ocupa la mesa del primer jugador elegido.
+    if (ids.includes(idA)) {
+      next.push({ aId: idA, bId: idB });
+      placed = true;
+    }
+    left.forEach((id) => next.push({ aId: id, bId: null }));
   }
+  if (!placed) next.push({ aId: idA, bId: idB });
+  // Las mesas con AUTOWIN van al final, como en KTS.
+  return [...next.filter((p) => p.bId), ...next.filter((p) => !p.bId)];
+}
+
+// Editor de pareos manuales del suizo, con la tabla al estilo KTS.
+export default function SwissManualEditor({ round, playerById, onSave, onCancel }) {
+  const [pairs, setPairs] = useState(round.matches.map((m) => ({ aId: m.playerAId, bId: m.playerBId })));
+  const [picks, setPicks] = useState([]); // ids elegidos; null = BYE
+
+  const nameOf = (id) => (id ? playerById(id)?.name || "?" : BYE);
+
+  function toggle(id) {
+    setPicks((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      return prev.length < 2 ? [...prev, id] : [prev[0], id];
+    });
+  }
+
+  // El BYE nunca va como Jugador 1.
+  const [first, second] = picks[0] === null ? [picks[1], picks[0]] : picks;
+  const ready = picks.length === 2;
+
+  function accept() {
+    setPairs((prev) => applyPair(prev, first, second));
+    setPicks([]);
+  }
+
+  const cell = (id) => (
+    <Pressable style={[styles.cell, styles.player, picks.includes(id) && styles.selected]} onPress={() => toggle(id)}>
+      <Text style={[styles.text, picks.includes(id) && styles.selectedText]} numberOfLines={2}>
+        {nameOf(id)}
+      </Text>
+    </Pressable>
+  );
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={styles.hintBox}>
-        <Text style={styles.hint}>
-          Toca a un jugador y luego a otro para intercambiar sus lugares. El número de mesas y el AUTOWIN se
-          mantienen igual.
-        </Text>
-      </View>
+      <Text style={styles.hint}>
+        Elige dos jugadores (o un jugador y BYE) y pulsa Aceptar. Quien quede sin oponente recibe AUTOWIN.
+      </Text>
 
-      <FlatList
-        data={pairs}
-        keyExtractor={(p) => String(p.tableNum)}
-        contentContainerStyle={{ padding: spacing.lg, paddingTop: 0, gap: spacing.sm }}
-        renderItem={({ item, index }) => (
-          <View style={styles.card}>
-            <Text style={styles.tableNum}>Mesa {item.tableNum}</Text>
-            <View style={styles.row}>
-              <Slot
-                name={playerById(item.aId)?.name}
-                selected={picker && picker.pairIdx === index && picker.side === "aId"}
-                onPress={() => (picker ? handlePick({ pairIdx: index, side: "aId" }) : setPicker({ pairIdx: index, side: "aId" }))}
-              />
-              <Text style={styles.vs}>VS</Text>
-              <Slot
-                name={item.bId ? playerById(item.bId)?.name : "AUTOWIN / vacío"}
-                empty={!item.bId}
-                selected={picker && picker.pairIdx === index && picker.side === "bId"}
-                onPress={() => (picker ? handlePick({ pairIdx: index, side: "bId" }) : setPicker({ pairIdx: index, side: "bId" }))}
-              />
-            </View>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: spacing.lg }}>
+        <View style={styles.table}>
+          <View style={[styles.row, styles.header]}>
+            <Text style={[styles.cell, styles.num, styles.text]}>Table</Text>
+            <Text style={[styles.cell, styles.player, styles.text]}>Player 1</Text>
+            <Text style={[styles.cell, styles.player, styles.text]}>Player 2</Text>
           </View>
-        )}
-      />
+          {pairs.map((p, i) => (
+            <View key={p.aId} style={styles.row}>
+              <Text style={[styles.cell, styles.num, styles.text]}>{i + 1}</Text>
+              {cell(p.aId)}
+              {cell(p.bId)}
+            </View>
+          ))}
+        </View>
+      </ScrollView>
+
+      {ready ? (
+        <View style={styles.preview}>
+          <Text style={styles.previewText}>
+            Nuevo pareo: {nameOf(first)} vs {nameOf(second)}
+          </Text>
+          <Button title="Aceptar" variant="teal" onPress={accept} />
+        </View>
+      ) : null}
 
       <View style={styles.actions}>
         <Button title="Cancelar" variant="ghost" onPress={onCancel} style={{ flex: 1 }} />
-        <Button title="Guardar pareo manual" onPress={() => onSave(pairs)} style={{ flex: 1 }} />
+        <Button title="Guardar cambios" onPress={() => onSave(pairs)} disabled={picks.length > 0} style={{ flex: 1 }} />
       </View>
-
-      <Modal visible={!!picker} transparent animationType="fade" onRequestClose={() => setPicker(null)}>
-        <Pressable style={styles.modalBackdrop} onPress={() => setPicker(null)}>
-          <View style={styles.modalBox}>
-            <Text style={styles.addLabel}>Intercambiar con…</Text>
-            <FlatList
-              data={options}
-              keyExtractor={(o) => `${o.pairIdx}-${o.side}`}
-              renderItem={({ item }) => {
-                const isSelf = picker && item.pairIdx === picker.pairIdx && item.side === picker.side;
-                return (
-                  <Pressable
-                    style={[styles.optionRow, isSelf && { opacity: 0.4 }]}
-                    onPress={() => !isSelf && handlePick(item)}
-                    disabled={isSelf}
-                  >
-                    <Text style={styles.optionText}>
-                      {item.playerId ? playerById(item.playerId)?.name : "AUTOWIN / vacío"}
-                    </Text>
-                    <Text style={styles.optionMeta}>Mesa {item.tableNum}</Text>
-                  </Pressable>
-                );
-              }}
-            />
-          </View>
-        </Pressable>
-      </Modal>
     </View>
   );
 }
 
-function Slot({ name, empty, selected, onPress }) {
-  return (
-    <Pressable
-      onPress={onPress}
-      style={[styles.slot, empty && styles.slotEmpty, selected && styles.slotSelected]}
-    >
-      <Text style={[styles.slotText, empty && styles.slotTextEmpty]}>{name || "?"}</Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
-  hintBox: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.md },
-  hint: { color: colors.inkDim, fontSize: 11.5, lineHeight: 16 },
-  card: { backgroundColor: colors.panel, borderColor: colors.line, borderWidth: 1, borderRadius: radius.lg, padding: spacing.md },
-  tableNum: { color: colors.inkDim, fontSize: 10.5, marginBottom: 8, fontFamily: "monospace" },
-  row: { flexDirection: "row", alignItems: "center", gap: 10 },
-  vs: { color: colors.inkDim, fontSize: 11, fontWeight: "700" },
-  slot: { flex: 1, borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, paddingVertical: 10, paddingHorizontal: 10 },
-  slotEmpty: { borderStyle: "dashed" },
-  slotSelected: { borderColor: colors.gold, backgroundColor: "#d4a53714" },
-  slotText: { color: colors.ink, fontSize: 13, fontWeight: "600" },
-  slotTextEmpty: { color: colors.inkDim, fontWeight: "400", fontSize: 12 },
-  actions: { flexDirection: "row", gap: 10, padding: spacing.lg, borderTopWidth: 1, borderTopColor: colors.line },
-  modalBackdrop: { flex: 1, backgroundColor: "#000000aa", alignItems: "center", justifyContent: "center", padding: spacing.lg },
-  modalBox: { width: "100%", maxHeight: "70%", backgroundColor: colors.panel, borderColor: colors.line, borderWidth: 1, borderRadius: radius.lg, padding: spacing.lg },
-  addLabel: { color: colors.inkDim, fontSize: 11.5, marginBottom: 8 },
-  optionRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.line },
-  optionText: { color: colors.ink, fontSize: 13.5, fontWeight: "500" },
-  optionMeta: { color: colors.inkDim, fontSize: 11 },
+  hint: { color: colors.inkDim, fontSize: 11.5, padding: spacing.lg, paddingBottom: spacing.sm },
+  table: { backgroundColor: "#fff", borderWidth: 1, borderColor: "#999" },
+  row: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: "#ccc" },
+  header: { backgroundColor: "#f0f0f0" },
+  cell: { padding: 10, borderRightWidth: 1, borderRightColor: "#ccc", justifyContent: "center" },
+  num: { width: 56 },
+  player: { flex: 1 },
+  text: { color: "#000", fontSize: 13 },
+  selected: { backgroundColor: "#0078d7" },
+  selectedText: { color: "#fff" },
+  preview: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: spacing.lg, paddingTop: spacing.md },
+  previewText: { flex: 1, color: colors.ink, fontSize: 13, fontWeight: "600" },
+  actions: { flexDirection: "row", gap: 10, padding: spacing.lg },
 });

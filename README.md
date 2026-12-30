@@ -57,7 +57,7 @@ seguimos ajustando cosas, pero requiere tener Expo Go instalado.
   renombrar y editar deck, eliminar (antes de la ronda 1).
 - **Pareos (formato suizo)**: misma lógica de tu web (`swiss.js` portado
   casi sin cambios) — pareo por puntaje, evita rivales repetidos,
-  downpairing, AUTOWIN para el de menor puntaje. Incluye pareo manual
+  downpairing, AUTOWIN al azar entre los de menor puntaje (como KTS). Incluye pareo manual
   (reacomodar mesas a mano) en la ronda que esté abierta.
 - **Bracket (formato eliminación directa)**: sorteo aleatorio en ronda 1,
   solo tres resultados por mesa (Gana A / Gana B / Pierden ambos), el
@@ -101,4 +101,4 @@ components/
   StandingsTab.js, EliminationStandingsTab.js,
   ManualPairingEditor.js, ui.js
 ```
-"# ojamatching" 
+"# ojamatching"

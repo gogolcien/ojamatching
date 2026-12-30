@@ -4,7 +4,7 @@ import { createRound, setMatchResult, replaceRoundMatches, clearRoundResults } f
 import { generatePairings, computeStats } from "../lib/swiss";
 import { colors, spacing, radius } from "./../lib/theme";
 import { Button, Badge } from "./ui";
-import ManualPairingEditor from "./ManualPairingEditor";
+import SwissManualEditor from "./SwissManualEditor";
 import { exportPdf, pdfBaseStyles, escapeHtml, formatTimeNow } from "../lib/pdf";
 
 export default function PareosTab({ tournament, reload }) {
@@ -37,7 +37,7 @@ export default function PareosTab({ tournament, reload }) {
   async function handleSaveManual(pairs) {
     await replaceRoundMatches(
       round.id,
-      pairs.map((p) => ({ slotIndex: p.slotIndex, playerAId: p.aId, playerBId: p.bId }))
+      pairs.map((p) => ({ playerAId: p.aId, playerBId: p.bId }))
     );
     setManualEditing(false);
     reload();
@@ -174,7 +174,7 @@ export default function PareosTab({ tournament, reload }) {
       ) : null}
 
       {manualEditing ? (
-        <ManualPairingEditor
+        <SwissManualEditor
           round={round}
           playerById={playerById}
           onSave={handleSaveManual}
